@@ -1,0 +1,205 @@
+==========================================================
+  EnergyIQ - CAT C (AI) EXPLAINED
+  How it is connected, and how the AI works
+==========================================================
+
+CAT C IN THE REPORT = 5 FEATURES (and the code has exactly these 5)
+  Module 1 - AI Recommendation System
+    M1F1  Analyze user consumption patterns
+    M1F2  Generate energy-saving recommendations
+    M1F3  Personalized tips based on anomalies
+  Module 2 - Anomaly Detection System
+    M2F1  Sudden spike detection model
+    M2F2  Abnormal usage pattern detection   (Isolation Forest, as in 3.2 Software)
+
+
+----------------------------------------------------------
+PART 1 - HOW EVERYTHING IS CONNECTED
+----------------------------------------------------------
+
+  ESP32 --MQTT--> broker --> bridge --> Supabase (energy_readings)      (CAT B)
+                                            |
+                         1. reads           | ai_readings()
+                                            v
+  App  --(login token)-->  AI SERVER (Python, on this PC, port 8000)
+                                            |
+                         2. runs the AI     | M1F1, M2F1, M2F2, M1F2, M1F3
+                                            |
+                         3. saves alerts    | ai_save_alerts() -> alerts table
+                                            v
+  App  <-- 4. analysis + anomalies + recommendations  (Analytics screen)
+  App  <-- new 'anomaly' alert -> pop-up + Alerts tab  (same as ESP32 alerts)
+
+  Step by step:
+  1. The app (Analytics screen, the "Run AI" button, and every 5 minutes in
+     the background) sends a request to the AI server WITH ITS LOGIN TOKEN.
+  2. The AI server asks Supabase for that user's readings of the last 21 days,
+     using the SAME token. The SQL function ai_readings() averages them into
+     5-minute steps (so 21 days of readings come back in one small answer).
+  3. The AI runs (Part 2 below).
+  4. New anomalies of the last 24 hours are saved in the ALERTS table with
+     alert_type = 'anomaly' (the report's Table 5 already has this type).
+     The app already shows alerts with a pop-up, so the user is told at once.
+     This is the report's Storyboard Scenario 3: "AI module processes data ->
+     alert generated -> logged in DB -> user gets a notification".
+  5. The analysis and recommendations go back to the app and are shown on the
+     Analytics screen (report Figure 8: "analysis and recommendation").
+     The zone screen's "AI Analysis" card shows that zone's AI result too.
+
+  Why it is SAFE:
+  - No secret / service_role key anywhere. The AI uses the user's own login,
+    so Row Level Security lets it see ONLY that user's devices.
+  - Not logged in = refused. Another user's device = refused (tested).
+  - The server only listens on this PC (127.0.0.1).
+  - The same anomaly is saved only once, even though the AI runs every 5 min.
+  - No new tables or columns: the database is still the report's 5 tables.
+
+  Time: Supabase stores UTC. The AI changes it to Oman time (UTC+4) so
+  "night", "weekend (Fri/Sat)" and "busiest hour" are correct, and changes it
+  back to UTC when it saves an alert.
+
+
+----------------------------------------------------------
+PART 2 - HOW THE AI WORKS (one zone at a time)
+----------------------------------------------------------
+
+ STEP 0 - Clean the data
+   Readings are averaged into 5-minute steps. Missing steps stay EMPTY (the
+   meter was off) - they are never filled with made-up numbers.
+
+ M1F1 - Analyze consumption patterns
+   For each zone it works out:
+   - kWh per day       = power x time, added up (5 min = 1/12 hour)
+                         e.g. 1,000 W for 1 hour = 1 kWh
+   - weekdays vs weekend (Fri + Sat)
+   - average power for every hour 0..23 -> the "daily shape" and the
+     busiest hour (the small bar chart in the app)
+   - always-on (standby) level = the lowest usual power each day
+     (when fridge and AC are off, what is left is always on)
+   - trend = last week vs first week (needs 14 days)
+
+ M2F1 - Sudden spike detection  (statistics: robust z-score)
+   For every 5-minute step:
+   1. Normal level = MEDIAN of the last 2 hours (the step itself is not used,
+      so a spike cannot hide itself).
+   2. How unusual = (power - median) / spread.   "spread" = MAD (median
+      absolute deviation). Median and MAD are not fooled by one big value,
+      that is why it is called "robust".
+   3. It is a spike only if ALL are true:
+        - z-score above 4            (very unusual)
+        - jump bigger than 2,000 W   (ignores kettle, iron)
+        - after 5 days of history: also more than 2x the normal daily peak
+          for that hour (so a heater that runs every day at 06:00 is learned
+          as normal and not reported again)
+   4. Severity: peak / normal level >= 5x HIGH, >= 3x MEDIUM, else LOW.
+   Example: normal 240 W at 03:00, suddenly 4,190 W -> 17.5x -> HIGH.
+
+ M2F2 - Abnormal usage pattern detection  (machine learning: Isolation Forest)
+   Spikes are SUDDEN. This finds usage that is wrong for the TIME, without a
+   sudden jump: a heater left on all night, AC running hard at 4 am, a slow rise.
+   1. Each hour becomes a row of numbers ("features"): average power, max,
+      how much it moved, difference from the usual for that hour, the hour
+      (as sin/cos so 23h is next to 0h), weekend or not.
+   2. Isolation Forest = 200 random decision trees. Each tree keeps cutting
+      the data at random until every hour is alone. NORMAL hours look like
+      many others, so they need MANY cuts. STRANGE hours are different, so
+      they are cut off after FEW cuts. Few cuts on average = outlier.
+      (It learns "normal" from the user's own history - no labels needed:
+      this is unsupervised learning.)
+   3. To avoid false alarms, an hour is reported only if the forest says
+      outlier AND it really differs from the usual for that hour of a
+      weekday/weekend (by at least 150 W and 3x the normal variation).
+   4. Hours next to each other are joined into one event.
+   Needs at least 7 days of data (the report's own limitation: "AI
+   performance depends on availability of sufficient historical data").
+   random_state = 42 -> same data always gives the same answer.
+
+ M1F2 - Energy-saving recommendations  (rules on the M1F1 analysis)
+   - always-on > 35% of the day's energy -> "High standby use" + kWh/month
+     you could save (25% of standby)
+   - usage going up >= 10%               -> "Usage is going up"
+   - weekend >= 25% more than weekdays   -> "Weekend usage is much higher"
+   - busiest hour                        -> what to check at that time (AC)
+
+ M1F3 - Personalized tips based on anomalies
+   - for each important spike: what to check (at night -> a heater / pump /
+     AC that switched on by itself)
+   - for each important unusual pattern: how many extra kWh, what to check
+   - the same spike at the same hour on 3+ days -> "Spike again and again
+     around 14:00" -> put that appliance on a timer
+
+ Why rules for the tips and not ChatGPT-style AI?
+   Every tip shows WHY it was given (the numbers), it never invents things,
+   and it works with no internet AI service. The "intelligence" is in the
+   anomaly detection; the tips explain it to the user.
+
+
+----------------------------------------------------------
+PART 3 - FILES
+----------------------------------------------------------
+ ai\energyiq_ai\analysis.py      M1F1
+ ai\energyiq_ai\spike.py         M2F1
+ ai\energyiq_ai\pattern.py       M2F2 (Isolation Forest)
+ ai\energyiq_ai\recommender.py   M1F2 + M1F3
+ ai\energyiq_ai\pipeline.py      runs them in order
+ ai\energyiq_ai\server.py        the AI server the app talks to
+ ai\energyiq_ai\supabase_io.py   reads readings / saves alerts (user's token)
+ ai\energyiq_ai\simulate.py      21 days of pretend data (demo + tests)
+ ai\energyiq_ai\config.py        all thresholds in one place
+ supabase\004_cat_c.sql          ai_readings + ai_save_alerts
+ lib\core\services\ai_service.dart     app -> AI server
+ lib\features\analytics\ai_insights.dart   the AI part of Analytics
+ lib\features\home\main_shell.dart     the 5-minute background check
+
+
+----------------------------------------------------------
+PART 4 - HOW TO RUN AND DEMO
+----------------------------------------------------------
+ Once: Supabase (OTHER account) -> SQL Editor -> paste ALL of
+       supabase\004_cat_c.sql -> Run.  (Keeps all data. Never run schema.sql.)
+
+ Every time:
+   1. bridge\run_bridge.bat            (CAT B data)
+   2. ai\run_ai_server.bat             (CAT C - keep it open)
+   3. the app (VS Code F5) -> log in -> Analytics -> scroll down
+      -> "AI analysis & recommendations" -> Run AI
+
+ Real data: you need about 7 days of readings for M2F2 and 5 days for the
+ full M2F1. Before that the app says so in orange notes (honest).
+
+ Demo data switch: the same AI on 21 days of SIMULATED data with planted
+ problems (2 spikes, a heater stuck on at night, a slow rise). Nothing is
+ saved. Use it to SHOW the AI working. Say clearly it is simulated.
+
+ Test the AI alone: ai\run_ai_demo.bat (runs the 40 tests + the demo).
+
+
+----------------------------------------------------------
+PART 5 - QUESTIONS MS. SHUROOQ MAY ASK
+----------------------------------------------------------
+ Q: Which algorithm?
+ A: Isolation Forest (scikit-learn) for abnormal patterns, a robust z-score
+    for sudden spikes, and a rule engine for the recommendations.
+
+ Q: Why Isolation Forest?
+ A: It is unsupervised: we do not have labelled "fault" data. It learns what
+    is normal for THIS home and finds hours that are easy to isolate.
+
+ Q: Is it trained?
+ A: Yes, every time it runs, on the last 21 days of that user's own data.
+    So each home gets its own "normal". No pre-trained model is needed.
+
+ Q: How do you know it works?
+ A: 40 automatic tests. On simulated data with planted problems it found
+    the planted spikes, the heater stuck on at night and the slow rise, and
+    stayed quiet on a normal house. Real-data accuracy still has to be
+    checked when we have weeks of real readings.
+
+ Q: Where does the AI run?
+ A: A Python server next to the app. The app sends the user's login, the
+    server reads only that user's data from Supabase, saves anomaly alerts
+    in the alerts table and sends the results back to the app.
+
+ Q: What about LSTM forecasting (3.2 Software)?
+ A: Forecasting is not one of the CAT C features, so it is not built.
+    (Say this only if asked - it is in the software list of the report.)

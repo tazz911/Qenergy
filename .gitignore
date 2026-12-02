@@ -49,3 +49,9 @@ serviceAccountKey.json
 
 # MQTT bridge packages (run npm ci in bridge/ to get them)
 /bridge/node_modules/
+
+# CAT C (AI) Python
+/ai/.venv/
+__pycache__/
+/ai/last_run.json
+/ai/report.json

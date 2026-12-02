@@ -1,0 +1,121 @@
+==========================================================
+  DEMO FOR MS. SHUROOQ - CAT B Module 1 + Module 2
+  (Modules 3 + 4: use firmware\HOW_TO_DEMO.txt, Parts A-F)
+  (ESP32 meter in Wokwi + EnergyIQ app)
+==========================================================
+
+BEFORE (1 hour before)
+  [ ] Open the app and log in. If login fails -> supabase.com ->
+      sign in with the OTHER account -> Restore project.
+  [ ] Fake meter is CLOSED (never run it together with Wokwi).
+  [ ] App -> Alerts -> acknowledge the old alerts.
+  [ ] Wokwi project is saved and the link works.
+  [ ] New firmware: 003_cat_b.sql was run in Supabase, and Wokwi has the
+      new code, the new diagram and the PubSubClient library.
+
+  [ ] Bridge is OPEN: double-click bridge\run_bridge.bat ->
+      "MQTT: connected, waiting for meters..."
+  [ ] Wokwi tab stays IN FRONT while it runs (in the background it is very slow).
+
+LINES TO PASTE IN WOKWI (one at a time, Enter after each)
+  ssid Wokwi-GUEST
+  pass
+  zone 1 ESP32-002 (API key of ESP32-002 from the app)
+  mqtt p069064f.ala.us-east-1.emqxsl.com 8883
+  mqttuser Yahya
+  mqttpass (your EMQX password - type it BEFORE sharing the screen)
+  restart
+
+SET UP (2 minutes)
+  Two Chrome windows side by side:
+    left  = Wokwi (your saved link)
+    right = EnergyIQ app (VS Code F5 -> localhost:5050) -> "home" zone
+
+THE DEMO (in this order)
+ 1. M1F1 WiFi setup
+    Press Play -> "SETUP MODE", blue LED blinks fast.
+    Paste the 7 lines above.
+    Say: "A new meter has no WiFi, so it waits for setup. On the real
+    ESP32 the user does this from the phone (EnergyIQ-Setup hotspot)."
+
+ 2. M1F2 + M1F3 Saved in flash + auto reconnect
+    After restart: "Settings loaded from flash" + "WiFi connected".
+    Say: "After a power cut it remembers everything and reconnects
+    by itself." (type  restart  again to show it twice)
+
+ 3. M2F1 + M2F2 Voltage + current per zone
+    Show the "-> saved" lines -> same values in the app.
+    Move the Zone 1 CURRENT slider -> current changes in the app.
+    Say: "Every zone has its own voltage sensor and its own CT clamp,
+    like Line 1, 2 and 3 in our circuit diagram."
+
+ 4. Alerts (Module 3)
+    Zone 1 CURRENT far right (> 20 A)  -> red LED + Overload alert.
+    Zone 1 VOLTAGE far right (> 250 V) -> red LED + Voltage high alert.
+
+ 5. M1F4 Factory reset (LAST)
+    Hold the red button 5 seconds -> "FACTORY RESET" -> SETUP MODE.
+    Say: "To change WiFi or give the device to someone else, hold
+    the button and it is wiped."
+
+IF SHE ASKS "WHERE ARE THE REAL SENSORS?"
+  "The code is ready for real sensors. We change one line
+   (WOKWI 1 -> WOKWI 0), connect one ZMPT101B voltage sensor and
+   one SCT-013 CT clamp per zone, and calibrate them."
+
+IF SOMETHING GOES WRONG
+  No data in the app     -> right account? wait 10 seconds.
+  Numbers do not match   -> fake meter is on? close it, wait 10 min.
+  Pressed Stop by mistake -> paste the 7 lines again.
+  Wokwi slow             -> "the free simulator is slower than a
+                             real ESP32".
+
+Full guide: energyiq_flutter\energyiq_flutter\firmware\HOW_TO_DEMO.txt
+
+
+==========================================================
+  CAT C - AI (real sensor data)
+  Explanation to study: projectbach\CAT_C_AI_EXPLAINED.txt
+==========================================================
+TONIGHT (so the AI has real history by tomorrow)
+  The "Meter data" window (tools\meter_simulator.py, ESP32-002) sends a
+  reading every 5 s. Keep it OPEN, keep the PC ON and NOT asleep:
+  Windows Settings -> System -> Power -> "Put my device to sleep" = Never.
+
+TOMORROW MORNING (in this order)
+  1. supabase.com -> OTHER account -> project is Active (not paused).
+  2. Close the "Meter data" window (Ctrl+C) - from now Wokwi is the meter.
+  3. bridge\run_bridge.bat        -> "MQTT: connected"
+  4. ai\run_ai_server.bat         -> "EnergyIQ AI server running"
+  5. VS Code -> F5 -> log in -> Analytics -> scroll down ->
+     "AI analysis & recommendations", Demo data switch OFF -> Run AI.
+  6. Wokwi (tab IN FRONT) -> Play -> paste the 7 lines -> readings saved.
+
+THE CAT C DEMO
+ 1. M1F1 + M1F2  Demo switch OFF -> Run AI.
+    Show: real zone, kWh, busiest hour, always-on power, hourly bars,
+    and the saving tips. Say: "This is from our real meter readings."
+ 2. M2F1 + M1F3  LIVE spike from the sensor:
+    Wokwi -> Zone 1 CURRENT slider far right. Keep it there 10 minutes
+    (talk about the AI meanwhile), then press Run AI.
+    -> "Sudden spike" in Anomalies found
+    -> a tip "Sudden spike on ... at ..." in Recommendations
+    -> Alerts tab: "AI Anomaly Detected" (next to the ESP32 Overload alert)
+    Say: "The ESP32 checks fixed limits. The AI compares with what is
+    normal for this home in the last 2 hours."
+    Put the slider back after.
+ 3. M2F2  (Demo data stays OFF.) Show "Unusual pattern" in Anomalies
+    found: the heater left on at night on Tue 01 Dec, and its tips.
+    SAY HONESTLY: "Isolation Forest needs at least 7 days of history. We
+    loaded one SIMULATED week into the database through the same function
+    the ESP32 uses (tools\load_test_week.py), with planted problems. The
+    readings since then and the live spike come from the meter."
+    (The planted problems: spike Sun 29 Nov 15:20, heater stuck on at
+    night Tue 01 Dec 02:00-07:30.)
+
+IF SOMETHING GOES WRONG (AI)
+  "AI server is not running"     -> open ai\run_ai_server.bat
+  "login expired"                -> log out and log in again
+  No spike found                 -> keep the slider up longer (10 min),
+                                    Wokwi tab must stay in front, Run AI
+  Orange notes "need 7 days"     -> normal, say it honestly

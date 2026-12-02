@@ -10,6 +10,7 @@ import '../../core/providers/auth_provider.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import 'ai_insights.dart';
 import 'report_pdf.dart';
 
 class AnalyticsScreen extends StatefulWidget {
@@ -105,6 +106,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       final devices = results[1] as List<DeviceModel>;
       final zoneName = {for (final z in _zones) z.zoneId: z.zoneName};
       final deviceZone = {for (final d in devices) d.deviceId: zoneName[d.zoneId] ?? '-'};
+      final deviceLabel = {for (final d in devices) d.deviceId: '${d.deviceName} (${d.serialNumber})'};
+      final deviceRows = devices
+          .where((d) => _zoneId == null || d.zoneId == _zoneId)
+          .map((d) => (zone: zoneName[d.zoneId] ?? '-', device: d.deviceName, serial: d.serialNumber,
+                       type: d.deviceType, status: d.status))
+          .toList()..sort((a, b) => a.zone.compareTo(b.zone));
       var alerts = results[0] as List<AlertModel>;
       if (_zoneId != null) {
         final ids = devices.where((d) => d.zoneId == _zoneId).map((d) => d.deviceId).toSet();
@@ -121,6 +128,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         zoneName: _zoneId == null ? 'All zones' : (zoneName[_zoneId] ?? '-'),
         hourly: _hourly,
         buckets: _buckets, zoneRows: zoneRows, alerts: alerts, deviceZone: deviceZone,
+        deviceLabel: deviceLabel, devices: deviceRows,
       ));
     } catch (_) {
       if (mounted) {
@@ -155,6 +163,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 SliverToBoxAdapter(child: _UsageChart()),
                 if (_zoneId == null) SliverToBoxAdapter(child: _ZoneBreakdown()),
               ],
+              // CAT C: AI analysis + recommendations (report Figure 8)
+              const SliverToBoxAdapter(child: AiInsights()),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ],
           ),

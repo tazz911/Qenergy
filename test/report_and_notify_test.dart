@@ -49,6 +49,8 @@ void main() {
         buckets: [UsageBucket(bucket: DateTime(2026, 10, 2), kwh: 3.5, avgVoltage: 231, maxPower: 2400)],
         zoneRows: [(name: 'Kitchen', kwh: 3.5)],
         alerts: [_alert('a1')], deviceZone: {'d1': 'Kitchen'},
+        deviceLabel: {'d1': 'Kitchen meter (ESP32-002)'},
+        devices: [(zone: 'Kitchen', device: 'Kitchen meter', serial: 'ESP32-002', type: 'ESP32', status: 'active')],
       ));
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
       expect(bytes.length, greaterThan(1000));

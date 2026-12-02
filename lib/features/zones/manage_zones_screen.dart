@@ -31,6 +31,13 @@ class _ManageZonesScreenState extends State<ManageZonesScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: color));
   }
 
+  /// True if another of the user's zones already has this name ("Kitchen" = "kitchen ").
+  Future<bool> _nameTaken(String name, {String? exceptZoneId}) async {
+    final key = name.trim().toLowerCase();
+    final zones = await _svc.getZones();
+    return zones.any((z) => z.zoneId != exceptZoneId && z.zoneName.trim().toLowerCase() == key);
+  }
+
   Future<void> _addZone() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
@@ -40,6 +47,11 @@ class _ManageZonesScreenState extends State<ManageZonesScreen> {
     final loc = _locCtrl.text.trim();
     setState(() => _saving = true);
     try {
+      if (await _nameTaken(name)) {
+        if (mounted) _snack('A zone called "$name" already exists. Use another name.', color: AppColors.red);
+        if (mounted) setState(() => _saving = false);
+        return;
+      }
       await _svc.addZone(_svc.currentUser!.id, name, loc.isEmpty ? null : loc);
       _nameCtrl.clear();
       _locCtrl.clear();
@@ -72,9 +84,18 @@ class _ManageZonesScreenState extends State<ManageZonesScreen> {
         ],
       ),
     );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
-    await _svc.updateZone(z.zoneId, zoneName: nameCtrl.text.trim(), location: locCtrl.text.trim());
-    if (mounted) _snack('Zone updated');
+    final name = nameCtrl.text.trim();
+    if (ok != true || name.isEmpty) return;
+    try {
+      if (await _nameTaken(name, exceptZoneId: z.zoneId)) {
+        if (mounted) _snack('A zone called "$name" already exists. Use another name.', color: AppColors.red);
+        return;
+      }
+      await _svc.updateZone(z.zoneId, zoneName: name, location: locCtrl.text.trim());
+      if (mounted) _snack('Zone updated');
+    } catch (_) {
+      if (mounted) _snack('Could not save. Check your internet.', color: AppColors.red);
+    }
   }
 
   Future<void> _deleteZone(ZoneModel z) async {

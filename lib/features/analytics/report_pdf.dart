@@ -19,10 +19,14 @@ class EnergyReportData {
   final List<({String name, double kwh})> zoneRows;
   final List<AlertModel> alerts;
   final Map<String, String> deviceZone; // deviceId → zone name
+  final Map<String, String> deviceLabel; // deviceId → "Kitchen meter (ESP32-002)"
+  /// One row per device: which zone it is in.
+  final List<({String zone, String device, String serial, String type, String status})> devices;
 
   EnergyReportData({required this.ownerName, required this.from, required this.to,
     required this.periodName, required this.zoneName, required this.hourly,
-    required this.buckets, required this.zoneRows, required this.alerts, required this.deviceZone});
+    required this.buckets, required this.zoneRows, required this.alerts, required this.deviceZone,
+    this.deviceLabel = const {}, this.devices = const []});
 }
 
 const _green = PdfColor.fromInt(0xFF00A884);
@@ -84,6 +88,14 @@ Future<Uint8List> buildEnergyReport(EnergyReportData d, {pw.ThemeData? theme}) a
           style: const pw.TextStyle(fontSize: 8, color: _grey)),
       pw.SizedBox(height: 16),
 
+      _heading('Zones and devices'),
+      d.devices.isEmpty
+          ? pw.Text('No devices in this zone yet.', style: const pw.TextStyle(fontSize: 10, color: _grey))
+          : _table(['Zone', 'Device', 'Serial number', 'Type', 'Status'], d.devices.map((x) => [
+              x.zone, x.device, x.serial, x.type, capitalize(x.status),
+            ]).toList()),
+      pw.SizedBox(height: 16),
+
       if (d.zoneRows.isNotEmpty) ...[
         _heading('Usage by zone'),
         _table(['Zone', 'kWh', 'Share', 'Cost (OMR)'], d.zoneRows.map((z) => [
@@ -103,9 +115,10 @@ Future<Uint8List> buildEnergyReport(EnergyReportData d, {pw.ThemeData? theme}) a
       _heading('Alerts in this period'),
       d.alerts.isEmpty
           ? pw.Text('No alerts. Everything looked normal.', style: const pw.TextStyle(fontSize: 10, color: _grey))
-          : _table(['Time', 'Zone', 'Type', 'Severity', 'Message', 'Status'], d.alerts.map((a) => [
+          : _table(['Time', 'Zone', 'Device', 'Type', 'Severity', 'Message', 'Status'], d.alerts.map((a) => [
               DateFormat('d MMM HH:mm').format(a.alertTime),
               d.deviceZone[a.deviceId] ?? '-',
+              d.deviceLabel[a.deviceId] ?? '-',
               alertTitle(a.alertType),
               capitalize(a.severity),
               a.message,

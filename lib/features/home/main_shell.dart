@@ -2,7 +2,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/config/ai_config.dart';
 import '../../core/models/models.dart';
+import '../../core/services/ai_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/supabase_service.dart';
@@ -22,6 +24,7 @@ class _MainShellState extends State<MainShell> {
   int _index = 0;
   late final Stream<List<AlertModel>> _alerts$ = SupabaseService().alertsStream().asBroadcastStream();
   StreamSubscription<List<AlertModel>>? _notifySub;
+  Timer? _aiTimer;
   late final List<Widget> _pages = [
     HomeScreen(onSeeAllAlerts: () => setState(() => _index = 2)),
     const AnalyticsScreen(),
@@ -51,10 +54,26 @@ class _MainShellState extends State<MainShell> {
           action: SnackBarAction(label: 'VIEW', textColor: Colors.white, onPressed: () => setState(() => _index = 2)),
         ));
     }, onError: (_) {});
+
+    // CAT C: the AI checks the newest readings in the background. New anomalies
+    // are saved as alerts, so they pop up above like every other alert.
+    AiService.latest.value = null;   // never show the last user's AI result
+    Future.delayed(const Duration(seconds: 5), _aiCheck);
+    _aiTimer = Timer.periodic(AiConfig.backgroundEvery, (_) => _aiCheck());
+  }
+
+  Future<void> _aiCheck() async {
+    if (!mounted) return;
+    try {
+      await AiService().analyze();
+    } catch (_) {
+      // AI server not open: the rest of the app works as normal.
+    }
   }
 
   @override
   void dispose() {
+    _aiTimer?.cancel();
     _notifySub?.cancel();
     super.dispose();
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import '../../core/models/models.dart';
+import '../../core/services/ai_service.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -102,7 +103,7 @@ class _ZoneDetailScreenState extends State<ZoneDetailScreen> {
                         _ReadingsGrid(live),
                         _WeekChart(),
                         _DevicesCard(devices),
-                        _AiCard(open, live),
+                        _AiCard(open, live, ids),
                       ],
                     ),
                   ),
@@ -225,15 +226,34 @@ class _ZoneDetailScreenState extends State<ZoneDetailScreen> {
     ),
   );
 
-  Widget _AiCard(List<AlertModel> open, List<EnergyReading> live) {
-    final String text;
+  Widget _AiCard(List<AlertModel> open, List<EnergyReading> live, Set<String> ids) =>
+      ValueListenableBuilder<AiResult?>(
+        valueListenable: AiService.latest,
+        builder: (context, ai, _) => _aiCardBody(_aiText(open, live, ids, ai)),
+      );
+
+  /// CAT C: what the AI found for THIS zone (from the last AI run).
+  String _aiText(List<AlertModel> open, List<EnergyReading> live, Set<String> ids, AiResult? ai) {
     if (open.isNotEmpty) {
-      text = '${open.length} open alert${open.length == 1 ? '' : 's'}. Latest: ${open.first.message}. ${alertAdvice(open.first.alertType)}';
-    } else if (!_loaded || (_week.every((v) => v == 0) && live.isEmpty)) {
-      text = 'Not enough data yet. Analysis starts once the meter sends readings.';
-    } else {
-      text = 'Consumption pattern is within normal range. No anomalies detected.';
+      return '${open.length} open alert${open.length == 1 ? '' : 's'}. Latest: ${open.first.message}. ${alertAdvice(open.first.alertType)}';
     }
+    final profiles = ai?.profiles.where((p) => ids.contains(p.deviceId)).toList() ?? const <AiProfile>[];
+    if (profiles.isNotEmpty) {
+      final p = profiles.first;
+      final found = ai!.anomalies.where((a) => ids.contains(a.deviceId) && a.direction == 'high').length;
+      final tip = ai.tips.where((t) => t.deviceId != null && ids.contains(t.deviceId)).map((t) => t.title).firstOrNull;
+      return 'AI: ${p.avgDailyKwh.toStringAsFixed(p.avgDailyKwh < 1 ? 3 : 1)} kWh/day, busiest around '
+          '${p.peakHour.toString().padLeft(2, '0')}:00, always-on ${p.baseloadW.toStringAsFixed(0)} W. '
+          '${found == 0 ? 'No anomalies found.' : '$found anomal${found == 1 ? 'y' : 'ies'} found.'}'
+          '${tip != null ? ' Tip: $tip. More in Analytics.' : ''}';
+    }
+    if (!_loaded || (_week.every((v) => v == 0) && live.isEmpty)) {
+      return 'Not enough data yet. Analysis starts once the meter sends readings.';
+    }
+    return 'The AI has not analysed this zone yet. Open the AI server (ai\\run_ai_server.bat).';
+  }
+
+  Widget _aiCardBody(String text) {
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       padding: const EdgeInsets.all(16),
