@@ -1,144 +1,203 @@
 ==========================================================
-  EnergyIQ - ESP32 METER IN THE WOKWI SIMULATOR
-  (CAT B Module 1 + Module 2, no real sensors needed)
+  EnergyIQ - CAT B DEMO GUIDE (Modules 1, 2, 3 and 4)
+  ESP32 meter in the Wokwi simulator, no real sensors needed
 ==========================================================
 
-WHAT IS THIS?
-  The real ESP32 code (energyiq_esp32\energyiq_esp32.ino) runs on a
-  pretend ESP32 in your web browser (wokwi.com, free).
-  The 4 sliders take the place of the sensors:
-     Slider 1 (top)  = voltage sensor  (GPIO 34)  middle = 230 V
-     Slider 2        = CT clamp zone 1 (GPIO 35)  0 - 30 A
-     Slider 3        = CT clamp zone 2 (GPIO 32)  0 - 30 A
-     Slider 4        = CT clamp zone 3 (GPIO 33)  0 - 30 A
-     Red button      = BOOT button (GPIO 0)   hold 5 s = factory reset
-     Blue LED        = WiFi status (GPIO 2)
-                       fast blink = setup mode
-                       slow blink = connecting
-                       on         = online
-  The simulated ESP32 really goes on the internet and sends readings
-  to our Supabase database, so the EnergyIQ app shows them live.
+HOW IT WORKS
+  ESP32 --MQTT (encrypted)--> broker --> bridge (Node.js / Express)
+        --> Supabase --> EnergyIQ app
+
+  Same order as the report: measure -> power/kWh -> timestamp
+  -> edge check -> send.
+
+  6 sliders (top to bottom):          ESP32 pin
+     Zone 1 voltage / current          34 / 35
+     Zone 2 voltage / current          VP (36) / 32
+     Zone 3 voltage / current          VN (39) / 33
+  Voltage: middle = 230 V (180-280).   Current: 0-30 A.
+  Red button = hold 5 s = factory reset (GPIO 0)
+  Blue LED   = WiFi: fast blink = setup, slow = connecting, on = connected
+  Red LED    = ALARM: a zone has a problem now (GPIO 4)
 
 
 ----------------------------------------------------------
-PART A - PREPARE (once)
+PART A - DATABASE (once)
 ----------------------------------------------------------
- 1. Start the EnergyIQ app and log in.
- 2. Make sure you have devices for the zones, for example:
-      Kitchen zone -> device  ESP32-001   (already exists)
-      Office  zone -> device  ESP32-002   (add it: tap the zone ->
-                                           "+ Add device")
- 3. Tap each device and copy its API key (copy icon).
-    Keep them in Notepad - you paste them in Part C.
+ 1. supabase.com -> your OTHER account -> project energyiq.
+ 2. SQL Editor -> New query -> paste ALL of supabase\003_cat_b.sql -> Run.
+    It keeps all data and adds no tables or columns.
+    !! Do NOT run schema.sql. It deletes everything.
 
 
 ----------------------------------------------------------
-PART B - OPEN THE SIMULATOR
+PART B - PRIVATE MQTT BROKER (once)
 ----------------------------------------------------------
- 1. Go to  https://wokwi.com  -> sign in (free, Google login is fine).
- 2. Click "+ New Project" -> choose "ESP32".
- 3. On the left you see the tab "sketch.ino":
-      - delete everything in it
-      - open  energyiq_esp32\energyiq_esp32.ino  in Notepad,
-        copy ALL of it, paste it into sketch.ino
- 4. Click the tab "diagram.json":
-      - delete everything in it
-      - copy ALL of  energyiq_esp32\diagram.json  and paste it
-    The picture on the right now shows the ESP32, 4 sliders,
-    a red button and a blue LED.
- 5. Click "Save" (top). Now you have a link you can open any time
-    (good for showing your advisor).
+ Use a PRIVATE broker, never a public test broker: the messages
+ contain the device API keys.
+ We use EMQX Cloud Serverless (free). HiveMQ Cloud closes its free
+ Serverless plan on 31 Dec 2026, so new ones cannot be made.
+ 1. emqx.com -> sign up (Google / GitHub) -> New Deployment -> Serverless.
+    If a region says "does not support", pick another one.
+    Keep "Spend Limit: $0.00" so it can never charge you.
+ 2. Overview page -> copy "Address" (ends in .emqxsl.com). Port 8883.
+ 3. Access Control -> Authentication -> + Add -> a user name and a
+    strong password that you do not use anywhere else.
+ The ESP32 trusts Let's Encrypt, Google and DigiCert certificates
+ (EMQX uses DigiCert). A broker with another certificate company needs
+ its root certificate added to ROOT_CA in energyiq_esp32.ino.
 
 
 ----------------------------------------------------------
-PART C - FIRST START = WIFI SETUP              (M1F1 + M1F2)
+PART C - BRIDGE (runs on your PC)
 ----------------------------------------------------------
- 1. Press the green PLAY button.
- 2. The Serial Monitor (under the picture) says
-      "SETUP MODE - no WiFi saved yet."   and the LED blinks fast.
- 3. Click in the Serial Monitor box and type these lines,
-    pressing Enter after each one:
+ 1. Open the "bridge" folder. Copy ".env.example" and name the copy ".env".
+ 2. Open .env in VS Code. Fill in MQTT_HOST, MQTT_USERNAME and
+    MQTT_PASSWORD (keep the quotes). NEVER share this file.
+ 3. Only on a new PC (needs Node.js 20.6 or newer): open a terminal in
+    the bridge folder and run:   npm ci --ignore-scripts
+ 4. Double-click run_bridge.bat. You must see:
+       MQTT: connected, waiting for meters...
+ 5. Keep this window OPEN during the demo.
+ Optional: open http://127.0.0.1:3000/health -> "mqtt":"connected"
+ Postman works on this PC with POST /api/reading, /api/alert, /api/limits.
+
+
+----------------------------------------------------------
+PART D - WOKWI (once)
+----------------------------------------------------------
+ 1. wokwi.com -> new ESP32 project (or your saved one).
+ 2. sketch.ino    -> delete all, paste ALL of energyiq_esp32.ino
+ 3. diagram.json  -> delete all, paste ALL of diagram.json
+ 4. Library Manager -> + -> add "PubSubClient" by Nick O'Leary
+    (or add a file libraries.txt with the text from our libraries.txt)
+ 5. Save. Keep the project private and NEVER type passwords or API keys
+    in the code. Type them only in the Serial Monitor.
+
+
+----------------------------------------------------------
+PART E - FIRST START                      (M1F1 + M1F2 + M1F3)
+----------------------------------------------------------
+ In the app: one device for each zone you use. Copy its API key.
+ Close the fake meter. Press PLAY -> "SETUP MODE".
+ Type these lines, Enter after each one:
 
       ssid Wokwi-GUEST
       pass
-      zone 1 ESP32-001 PASTE-KITCHEN-API-KEY-HERE
-      zone 2 ESP32-002 PASTE-OFFICE-API-KEY-HERE
+      zone 1 YOUR-SERIAL YOUR-API-KEY
+      zone 2 YOUR-SERIAL YOUR-API-KEY       (optional)
+      zone 3 YOUR-SERIAL YOUR-API-KEY       (optional)
+      mqtt YOUR-BROKER-HOST 8883
+      mqttuser YOUR-MQTT-USER
+      mqttpass YOUR-MQTT-PASSWORD
       show
       restart
 
-    ("pass" alone = no password. Wokwi-GUEST is the simulator's WiFi.)
-    "show" lists what is saved in flash.
- 4. After "restart" it says  "Settings loaded from flash."
-    -> it remembered everything after the restart        (M1F2)
-    Then "WiFi connected" and a line every 5 seconds:
-      Zone 1 ESP32-001   230.4 V   8.79 A   1.86 kW  -> sent
+ Passwords appear while you type them: do this BEFORE you share your
+ screen. Every change (except "notify") needs "restart".
+ After restart you must see:
+      Settings loaded from flash.        (M1F2)
+      WiFi connected                     (M1F3)
+      Internet time is set
+      MQTT connected (encrypted).
+      zone 1 reading of 2026-...Z -> saved (MQTT)
+ The time ends with Z = UTC. Oman time is 4 hours later. The app shows
+ your local time.
 
- NOTE: Wokwi forgets the flash when you press STOP. Pressing Play
- again = a brand new ESP32, so you do step 3 again. To show that
- the settings survive a restart, type "restart" (do NOT press Stop).
+ NOTE: Wokwi forgets the flash when you press STOP. Then you must type
+ all the lines again. Use "restart", not Stop.
+ No broker yet? Leave out the 3 mqtt lines: it uses HTTPS. That is good
+ for testing, but it does NOT show M3F4 and M4F1.
 
 
 ----------------------------------------------------------
-PART D - DEMO FOR THE ADVISOR (with the app open next to it)
+PART F - DEMO FOR EACH FEATURE
 ----------------------------------------------------------
- M2F2  Multi-zone current (CT clamps)
-       Move slider 2 (zone 1) -> Kitchen current changes in the app.
-       Move slider 3 (zone 2) -> Office changes, Kitchen does not.
-       Push a current slider near the end (> 20 A)
-         -> "Overload" alert appears in the app.
+ M1F1-M1F3  Part E. Type  restart  to show it reconnects by itself.
 
- M2F1  Voltage measurement
-       Move slider 1 to the right (> 250 V) -> "Voltage high" alert.
-       Move it to the left  (< 210 V)       -> "Voltage low" alert.
-       Middle = normal 230 V.
+ M2F1  Voltage for each zone (Line 1, 2, 3 in the report)
+       Move one voltage slider: only that zone changes.
+ M2F2  Current for each zone
+       Move one current slider: only that zone changes.
 
- M1F3  Auto reconnect
-       Type  restart  -> it powers up again, loads the settings
-       and reconnects to WiFi by itself (no typing needed).
-       If WiFi drops it says "WiFi lost - reconnecting by itself..."
-       and keeps the energy until it can send it.
+ M3F1  Overcurrent: move a current slider above 20 A for 2-3 seconds.
+       -> "!!! EDGE ALERT zone 1 overload"  + red LED on
+ M3F2  Voltage: put current back, then move a voltage slider above
+       250 V or below 210 V -> "!!! EDGE ALERT"  + red LED on
+       The limits come from the app (Settings -> Thresholds). They are
+       updated about every minute and saved in flash.
+ M3F3  Type  notify led off    -> the red LED stays off.
+       Type  notify cloud off  -> a new alert is shown here but is NOT
+                                  sent to the app.
+       Type  show , then restart , then show -> still saved.
+       !! Then type  notify led on  and  notify cloud on
+       These are the ESP32's settings. The app has its own pop-up
+       settings (CAT A M7F1).
+ M3F4  Make a new problem -> "ALERT ... -> saved (MQTT)" -> bridge says
+       "alert ... saved" -> the alert is in the app.
+       If the same alert is still open in the app from the last
+       10 minutes, no second one is made. Acknowledge it, put the
+       slider back to normal for 5 seconds, then try again.
 
- M1F4  Factory reset
-       Hold the red button for 5 seconds (click and keep the mouse
-       pressed). After 5 s: "FACTORY RESET: all settings erased".
-       It restarts in SETUP MODE (LED blinks fast) - everything is gone.
-       Letting go before 5 s = "reset cancelled".
+ M4F1  Show "reading ... -> saved (MQTT)", the bridge and the app.
+ M4F2  Show the time in the Serial Monitor. The same time is in Supabase
+       -> energy_readings -> timestamp.
+       Best proof: close the bridge for 30 seconds. "waiting" goes up and
+       the edge check still works. Open the bridge again: the old
+       readings are saved with the time they were MEASURED.
+
+ M1F4  LAST: hold the red button for 5 seconds -> "FACTORY RESET".
+       Everything is erased and it starts in SETUP MODE.
        (Typing  reset  does the same.)
 
- M1F1  WiFi setup is Part C. On the REAL ESP32 there is also a phone
-       page: the meter makes a WiFi called "EnergyIQ-Setup", you
-       connect your phone, and a form opens to type the WiFi name,
-       password and the API keys. (Wokwi cannot do this part,
-       because a phone cannot join a simulated WiFi.)
+
+----------------------------------------------------------
+GOOD TO KNOW
+----------------------------------------------------------
+ - It keeps up to 300 readings while offline (about 8 minutes with
+   3 zones, 25 minutes with 1 zone). When full, energy is added to the
+   next stored reading. Up to 20 alerts are kept.
+   This is in memory: it is lost on restart, Stop or power off.
+ - After it is switched on, it must get internet time once before it can
+   send anything. It measures and checks before that.
+ - If a wrong serial / key or an inactive device is refused (403), that
+   message is deleted. Fix the device first.
+ - It warns people. It does NOT switch off the electricity (there is no
+   relay). It does not replace a circuit breaker.
+ - One ESP32 has 3 zones (one per line). The report's picture has 6 small
+   meters: use two ESP32s for 6 zones.
 
 
 ----------------------------------------------------------
-PART E - LATER, WITH THE REAL ESP32 + SENSORS
+REAL ESP32 + SENSORS (not tested yet)
 ----------------------------------------------------------
- Parts: ESP32 DevKit, ZMPT101B voltage sensor, SCT-013-030 CT clamps
-        (one per zone, each with a small bias circuit to 1.65 V).
- Wiring: ZMPT101B OUT -> GPIO 34, clamp 1 -> GPIO 35,
-         clamp 2 -> GPIO 32, clamp 3 -> GPIO 33. Sensors on 3.3 V.
- !! Mains voltage is dangerous. The voltage sensor and the clamps
-    must be installed by someone qualified. The clamps go around one
-    wire only and never touch bare metal.
- 1. Install Arduino IDE (arduino.cc) -> Boards Manager -> "esp32".
- 2. Open energyiq_esp32.ino and change line
-        #define WOKWI 1    to    #define WOKWI 0
- 3. Tools -> Board -> "ESP32 Dev Module", choose the COM port, Upload.
- 4. First start: phone -> WiFi "EnergyIQ-Setup" -> fill the form.
- 5. Calibrate: compare with a multimeter / clamp meter and change
-    V_CAL and I_CAL at the top of the file.
+ For each zone: 1 ZMPT101B (voltage) + 1 SCT-013-030 CT clamp with a
+ 1.65 V bias circuit. The pins are at the top of this guide. Every
+ signal must stay between 0 and 3.3 V.
+ !! Mains voltage can kill. A qualified electrician must install the
+ !! sensors. Never open or touch a live distribution box.
+ 1. Arduino IDE -> install "esp32" boards and the PubSubClient library.
+ 2. Change  #define WOKWI 1  to  #define WOKWI 0  -> Upload.
+ 3. Phone -> WiFi "EnergyIQ-Setup" -> fill in the form. This setup WiFi
+    has no password, so do it in a private place.
+ 4. Compare with a proper meter and change V_CAL (one per zone) / I_CAL.
 
 
 ----------------------------------------------------------
 PROBLEMS
 ----------------------------------------------------------
- "rejected (403) unknown device or wrong api key"
-    -> serial or key is wrong, or the device is Inactive in the app.
- "Bad API key"  -> paste it again; it must be 36 characters.
- Nothing in the app -> app logged in with a different account than
-    the one that owns the devices, or Supabase is paused
-    (supabase.com -> your OTHER account -> Restore project).
- Wokwi is slow -> normal; the free simulator sometimes runs slower
-    than real time.
+ "run supabase/003_cat_b.sql"     -> do Part A.
+ "no answer. Is the bridge open?" -> open run_bridge.bat (Part C).
+ "MQTT not connected (code 4 or 5)" -> wrong mqttuser / mqttpass.
+ "MQTT not connected" + certificate text -> wrong host, or the broker uses
+    another certificate company (Part B).
+ Bridge: "Not authorized"   -> wrong user name / password in .env
+ Bridge: "did not allow us to subscribe" -> broker permission must be
+    Publish and Subscribe.
+ "REJECTED" (403) -> wrong serial / key, or the device is Inactive.
+ "waiting for internet time" for a long time -> check WiFi / internet.
+ PubSubClient.h not found -> Part D step 4.
+ Nothing in the app -> wrong app account, or Supabase is paused
+    (supabase.com -> your OTHER account -> Restore project. Never run
+    schema.sql).
+ Numbers do not match -> fake meter is on? Close it and wait 10 min.
+ Wokwi is slow -> normal; the free simulator can be slower than real time.

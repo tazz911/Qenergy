@@ -46,3 +46,6 @@ app.*.map.json
 .env
 *.env
 serviceAccountKey.json
+
+# MQTT bridge packages (run npm ci in bridge/ to get them)
+/bridge/node_modules/
